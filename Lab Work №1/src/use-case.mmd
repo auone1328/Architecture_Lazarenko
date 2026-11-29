@@ -1,0 +1,60 @@
+usecase-beta
+    direction LR
+
+    %% Внутренние акторы
+    actor LabAdmin("Лаборант / инженер ПГНИУ (SH-03)")
+    actor Ecologist("Эколог / научный сотрудник ПГНИУ (SH-01)")
+    actor DeptHead("Заведующий кафедрой ПГНИУ (SH-02)")
+
+    %% Внешние акторы
+    actor OilCompany("Нефтедобывающая компания (SH-04)")
+    actor Regulator("Росприроднадзор (SH-05)")
+
+    systemBoundary "Приложение для выявления участков механогенеза и нафтогалогенеза"
+        UC01("UC-01 [FR-01] Создание карточки места и загрузка аэрофотоснимка")
+        UC01_1("UC01_1 [FR-01.1] Сохранение истории снимков места (>1)")
+        UC01_2("UC01_2 [FR-01.2] Сравнение двух снимков места за разные даты")
+        UC02("UC02 [FR-02] Автосегментация снимка нейросетью")
+        UC03("UC03 [FR-03] Просмотр снимка и подсветки зон нарушений")
+        UC04("UC04 [FR-04] Ручная правка контуров разметки")
+        UC05("UC05 [FR-05] Автоматический расчёт площади нарушений")
+        UC06("UC06 [FR-06] Просмотр обзорной карты с метками мест")
+        UC06_1("UC06_1 [FR-06.1] Открытие списка снимков при клике на метку")
+        UC06_2("UC06_2 [FR-06.2] Фильтрация меток на карте по типам нарушений")
+        UC07("UC07 [FR-07] Выгрузка отчёта (PDF) и координат (GeoJSON)")
+        UC08("UC08 [FR-08] Авторизация")
+        UC09("UC09 [FR-09] Добавление текстовых заметок к контурам")
+    end
+
+    LabAdmin --- UC01
+    LabAdmin --- UC03
+    LabAdmin --- UC08
+
+    Ecologist --- UC01
+    Ecologist --- UC01_2
+    Ecologist --- UC03
+    Ecologist --- UC04
+    Ecologist --- UC06
+    Ecologist --- UC07
+    Ecologist --- UC08
+    Ecologist --- UC09
+
+    DeptHead --- UC01_2
+    DeptHead --- UC03
+    DeptHead --- UC06
+    DeptHead --- UC07
+    DeptHead --- UC08
+
+    OilCompany --- UC01
+    UC07 --- OilCompany
+    UC07 --- Regulator
+
+    UC01 ..> : include UC01_1
+    UC01 ..> : include UC02
+    UC02 ..> : include UC05
+    UC04 ..> : include UC05
+
+    UC06_1 ..> : extend UC06
+    UC06_2 ..> : extend UC06
+    UC01_2 ..> : extend UC06_1
+    UC09 ..> : extend UC03

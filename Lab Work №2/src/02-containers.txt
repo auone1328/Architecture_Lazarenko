@@ -1,0 +1,33 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Диаграмма контейнеров (C4-L2) - ГИС мониторинга механогенеза и нафтогалогенеза
+
+Person(user, "Пользователь ПГНИУ (Эколог, Зав. кафедрой, Лаборант)", "Работает с картой, снимками, разметкой и отчётами")
+System_Ext(tile_server, "Сервис картографических подложек", "Внешний провайдер тайлов карты")
+
+System_Boundary(c1, "ГИС выявления участков механогенеза и нафтогалогенеза") {
+    Container(spa, "Web Application (GIS UI)", "Container: SPA / React 18, TypeScript, Leaflet", "Отображает обзорную карту, снимки, слои подсветки, редактор полигонов и сравнение дат [FR-01..FR-09]")
+    Container(api, "Backend API", "Container: Web API / Python 3.12, FastAPI", "Авторизация (JWT), управление карточками мест, расчёт площадей, генерация PDF и GeoJSON [FR-01..FR-09]")
+    Container(worker, "ML Segmentation Worker", "Container: Background Worker / Python 3.12, PyTorch (U-Net), GDAL", "Асинхронная сегментация снимков нейросетью и векторизация масок нарушений [FR-02, FR-05]")
+    ContainerQueue(broker, "Message Broker", "Container: Message Bus / RabbitMQ 3.13", "Очередь задач на нейросетевую обработку и шина событий о завершении анализа [FR-02]")
+    ContainerDb(db, "Spatial Database", "Container: Database / PostgreSQL 16 + PostGIS 3.4", "Хранит пользователей, карточки мест, метаданные снимков, геометрию полигонов, площади и заметки")
+    ContainerDb(s3, "Object Storage", "Container: Blob Storage / MinIO (S3)", "Хранит исходные аэрофотоснимки (до 1 ГБ), тайлы превью и PDF-отчёты")
+}
+
+Rel(user, spa, "Работает с картой, загружает снимки, правит контуры", "HTTPS")
+Rel(spa, tile_server, "Загружает тайлы базовой карты", "HTTPS / REST")
+Rel(spa, api, "Вызывает REST API (авторизация, метаданные, геоданные, экспорт)", "HTTPS / JSON (JWT)")
+Rel(spa, s3, "Загружает тяжёлые снимки и скачивает растры по presigned URL", "HTTPS / S3 API")
+
+Rel(api, db, "Читает и записывает метаданные, геометрию контуров и пользователей", "TCP / SQL (AsyncPG)")
+Rel(api, s3, "Генерирует presigned URL и сохраняет PDF-отчёты", "HTTP / S3 API")
+Rel(api, broker, "Публикует задачи на сегментацию и читает статусы", "TCP / AMQP")
+
+Rel(broker, worker, "Передаёт задачу на обработку загруженного снимка", "TCP / AMQP")
+Rel(worker, s3, "Скачивает исходный GeoTIFF/JPEG для инференса", "HTTP / S3 API")
+Rel(worker, db, "Сохраняет распознанные полигоны и площади нарушений", "TCP / SQL")
+
+@enduml

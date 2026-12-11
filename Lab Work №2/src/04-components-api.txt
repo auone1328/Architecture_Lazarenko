@@ -1,0 +1,31 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Диаграмма компонентов (C4-L3) - Контейнер ML Segmentation Worker
+
+ContainerQueue(broker, "Message Broker", "RabbitMQ 3.13", "Очередь задач и событий")
+ContainerDb(s3, "Object Storage", "MinIO (S3)", "Исходные аэрофотоснимки")
+ContainerDb(db, "Spatial Database", "PostgreSQL 16 + PostGIS", "База геоданных и разметки")
+
+Container_Boundary(worker, "ML Segmentation Worker [Python 3.12 / PyTorch / GDAL]") {
+    Component(consumer, "JobConsumer", "Component: aio-pika Consumer", "Читает задачи из очереди RabbitMQ и управляет жизненным циклом обработки [FR-02]")
+    Component(tiler, "RasterLoader & Tiler", "Component: GDAL / Rasterio + NumPy", "Загружает растр, читает геопривязку (CRS) и нарезает снимок на тайлы 512x512 [FR-01, FR-02]")
+    Component(unet, "UNetInferenceEngine", "Component: PyTorch (U-Net)", "Выполняет семантическую сегментацию патчей (механогенез / нафтогалогенез, IoU >= 0.70) [FR-02, NFR-03]")
+    Component(vectorizer, "MaskPostProcessor & Vectorizer", "Component: OpenCV + Rasterio + Shapely", "Сшивает маски, переводит в географические полигоны и считает первичную площадь [FR-02, FR-05]")
+    Component(res_repo, "ResultRepository", "Component: SQLAlchemy + GeoAlchemy2", "Записывает контуры нарушений и статус снимка в PostGIS [FR-02, FR-05, FR-06.2]")
+    Component(publisher, "ResultEventPublisher", "Component: aio-pika Publisher", "Публикует событие SegmentationCompleted в брокер сообщений [FR-02]")
+}
+
+Rel(broker, consumer, "Передаёт сообщение ImageUploadedEvent", "TCP / AMQP")
+Rel(consumer, tiler, "Передаёт путь к файлу в S3", "In-process call")
+Rel(tiler, s3, "Скачивает аэрофотоснимок (GeoTIFF/JPEG/PNG)", "HTTP / S3 API")
+Rel(tiler, unet, "Передаёт батчи тайлов и метаданные геопривязки", "In-process call")
+Rel(unet, vectorizer, "Передаёт вероятностные маски классов", "In-process call")
+Rel(vectorizer, res_repo, "Передаёт векторные полигоны (WKT/GeoJSON) и площади", "In-process call")
+Rel(res_repo, db, "Сохраняет полигоны нарушений и обновляет статус снимка", "TCP / SQL")
+Rel(consumer, publisher, "Инициирует отправку события о завершении", "In-process call")
+Rel(publisher, broker, "Публикует SegmentationCompleted", "TCP / AMQP")
+
+@enduml

@@ -1,0 +1,49 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Диаграмма компонентов (C4-L3) - Контейнер Backend API
+
+Container(spa, "Web Application (GIS UI)", "React 18 + Leaflet", "Клиентское приложение")
+ContainerDb(db, "Spatial Database", "PostgreSQL 16 + PostGIS", "Хранилище геоданных и метаданных")
+ContainerDb(s3, "Object Storage", "MinIO (S3)", "Хранилище снимков и отчётов")
+ContainerQueue(broker, "Message Broker", "RabbitMQ 3.13", "Шина задач и событий")
+
+Container_Boundary(api, "Backend API [Python 3.12 / FastAPI]") {
+    Component(auth_ctrl, "AuthController & AuthService", "Component: FastAPI Router + PyJWT", "Вход по логину/паролю, выдача и обновление JWT, проверка ролей [FR-08, NFR-04]")
+    Component(site_ctrl, "Site & Imagery Controller", "Component: FastAPI Router", "API карточек мест, загрузки снимков и сравнения дат [FR-01, FR-01.1, FR-01.2, FR-06]")
+    Component(map_ctrl, "Annotation & Map Controller", "Component: FastAPI Router", "API фильтрации карты, правки контуров, заметок и экспорта [FR-03, FR-04, FR-06.2, FR-07, FR-09]")
+
+    Component(mon_srv, "MonitoringService", "Component: Python Service", "Бизнес-логика ведения истории наблюдений и постановки снимков в анализ [FR-01..FR-02]")
+    Component(geo_srv, "GeoAnalysisService", "Component: Shapely + PyProj", "Валидация полигонов после ручной правки и расчёт площадей (м², га) [FR-04, FR-05]")
+    Component(rep_srv, "ReportGeneratorService", "Component: WeasyPrint + GeoPandas", "Формирование PDF-отчётов с картой и таблицей площадей и выгрузка GeoJSON [FR-07]")
+
+    Component(repo, "SpatialRepository", "Component: SQLAlchemy + GeoAlchemy2", "CRUD-операции и пространственные запросы к PostGIS")
+    Component(s3_client, "StorageClient", "Component: Boto3 S3 Client", "Работа с бакетами MinIO и генерация временных ссылок")
+    Component(mq_pub, "TaskQueuePublisher", "Component: aio-pika AMQP Client", "Отправка задач сегментации в очередь и приём статусов")
+}
+
+Rel(spa, auth_ctrl, "POST /auth/login, /refresh", "HTTPS / JSON")
+Rel(spa, site_ctrl, "GET/POST /sites, /images", "HTTPS / JSON")
+Rel(spa, map_ctrl, "GET/PATCH /annotations, /export", "HTTPS / JSON")
+
+Rel(auth_ctrl, repo, "Проверка учётных данных и ролей", "In-process call")
+Rel(site_ctrl, mon_srv, "Вызов сценариев участков и снимков", "In-process call")
+Rel(map_ctrl, geo_srv, "Пересчёт площадей при правке контуров", "In-process call")
+Rel(map_ctrl, rep_srv, "Запрос генерации PDF / GeoJSON", "In-process call")
+Rel(map_ctrl, repo, "Фильтрация меток и сохранение заметок", "In-process call")
+
+Rel(mon_srv, repo, "Сохранение метаданных снимка", "In-process call")
+Rel(mon_srv, s3_client, "Запрос presigned URL для загрузки", "In-process call")
+Rel(mon_srv, mq_pub, "Постановка задачи сегментации", "In-process call")
+
+Rel(geo_srv, repo, "Обновление геометрии и площадей", "In-process call")
+Rel(rep_srv, repo, "Чтение контуров и площадей для отчёта", "In-process call")
+Rel(rep_srv, s3_client, "Сохранение PDF-отчёта и чтение превью", "In-process call")
+
+Rel(repo, db, "Выполнение SQL и PostGIS-запросов", "TCP / SQL")
+Rel(s3_client, s3, "Загрузка/чтение файлов", "HTTP / S3 API")
+Rel(mq_pub, broker, "Публикация ImageUploadedEvent", "TCP / AMQP")
+
+@enduml

@@ -1,0 +1,86 @@
+@startuml
+title ER-диаграмма базы данных - ГИС мониторинга механогенеза и нафтогалогенеза
+
+' Настройка нотации Crow's Foot
+hide circle
+skinparam linetype ortho
+
+entity "users" as users {
+  * **id** : UUID <<PK>>
+  --
+  * username : VARCHAR(100) <<UQ, NOT NULL>>
+  * password_hash : VARCHAR(255) <<NOT NULL>>
+  * full_name : VARCHAR(200) <<NOT NULL>>
+  * role : VARCHAR(30) <<NOT NULL>> ' ADMIN | STAFF | GUEST
+  * created_at : TIMESTAMP <<NOT NULL>>
+}
+
+entity "sites" as sites {
+  * **id** : UUID <<PK>>
+  --
+  * created_by : UUID <<FK, NOT NULL>>
+  * name : VARCHAR(255) <<NOT NULL>>
+  * location : GEOMETRY(Point, 4326) <<NOT NULL>>
+  * description : TEXT <<NULL>>
+  * has_mechanogenesis : BOOLEAN <<NOT NULL>>
+  * has_naphtohalogenesis : BOOLEAN <<NOT NULL>>
+  * created_at : TIMESTAMP <<NOT NULL>>
+}
+
+entity "aerial_images" as images {
+  * **id** : UUID <<PK>>
+  --
+  * site_id : UUID <<FK, NOT NULL>>
+  * uploaded_by : UUID <<FK, NOT NULL>>
+  * capture_date : DATE <<NOT NULL>>
+  * file_format : VARCHAR(10) <<NOT NULL>> ' GEOTIFF | JPEG | PNG
+  * file_size_bytes : BIGINT <<NOT NULL>>
+  * s3_key : VARCHAR(512) <<UQ, NOT NULL>>
+  * processing_status : VARCHAR(20) <<NOT NULL>> ' PENDING | PROCESSING | COMPLETED | FAILED
+  * total_violation_area_m2 : DOUBLE PRECISION <<NOT NULL>>
+  * uploaded_at : TIMESTAMP <<NOT NULL>>
+}
+
+entity "violation_polygons" as polygons {
+  * **id** : UUID <<PK>>
+  --
+  * image_id : UUID <<FK, NOT NULL>>
+  * violation_type : VARCHAR(30) <<NOT NULL>> ' MECHANOGENESIS | NAPHTOHALOGENESIS
+  * contour : GEOMETRY(Polygon, 4326) <<NOT NULL>>
+  * area_m2 : DOUBLE PRECISION <<NOT NULL>>
+  * source : VARCHAR(20) <<NOT NULL>> ' ML_AUTO | MANUAL_EDIT
+  * confidence_score : FLOAT <<NULL>>
+  * updated_at : TIMESTAMP <<NOT NULL>>
+}
+
+entity "contour_notes" as notes {
+  * **id** : UUID <<PK>>
+  --
+  * polygon_id : UUID <<FK, NOT NULL>>
+  * author_id : UUID <<FK, NOT NULL>>
+  * content : TEXT <<NOT NULL>>
+  * created_at : TIMESTAMP <<NOT NULL>>
+}
+
+entity "export_reports" as reports {
+  * **id** : UUID <<PK>>
+  --
+  * image_id : UUID <<FK, NOT NULL>>
+  * generated_by : UUID <<FK, NOT NULL>>
+  * report_format : VARCHAR(10) <<NOT NULL>> ' PDF | GEOJSON
+  * s3_key : VARCHAR(512) <<UQ, NOT NULL>>
+  * created_at : TIMESTAMP <<NOT NULL>>
+}
+
+' Связи в нотации Crow's Foot
+users ||--o{ sites : "создаёт (0..*)"
+users ||--o{ images : "загружает (0..*)"
+users ||--o{ notes : "оставляет заметки (0..*)"
+users ||--o{ reports : "формирует (0..*)"
+
+sites ||--|{ images : "содержит снимки за даты (1..*)"
+images ||--o{ polygons : "содержит контуры нарушений (0..*)"
+images ||--o{ reports : "имеет выгрузки (0..*)"
+polygons ||--o{ notes : "имеет полевые заметки (0..*)"
+
+@enduml

@@ -1,0 +1,82 @@
+@startuml
+title Диаграмма последовательности - UC-01 [FR-01]: Создание карточки места и загрузка аэрофотоснимка
+
+autonumber
+skinparam responseMessageBelowArrow true
+
+actor "Эколог / Лаборант\n(SH-01 / SH-03)" as User
+participant "Web Application\n(GIS UI)" as SPA
+participant "Site & Imagery\nController" as Controller
+participant "MonitoringService" as Service
+participant "GeoAnalysisService" as Domain
+participant "StorageClient" as S3Client
+participant "SpatialRepository" as Repo
+participant "TaskQueuePublisher" as MQPub
+database "Spatial Database\n(PostgreSQL + PostGIS)" as DB
+participant "Object Storage\n(MinIO S3)" as S3
+queue "Message Broker\n(RabbitMQ)" as MQ
+
+User -> SPA : Заполняет форму участка (координаты, дата)\nи выбирает файл снимка
+activate SPA
+
+SPA -> Controller : POST /api/v1/sites/images\n(site_data, file_meta, JWT)
+activate Controller
+
+Controller -> Service : register_site_and_image(site_dto, file_meta, user_id)
+activate Service
+
+Service -> Domain : validate_image_file(file_meta.format, file_meta.size_bytes)
+activate Domain
+
+alt Недопустимый формат (не GeoTIFF/JPEG/PNG) или размер > 1 ГБ
+    Domain --> Service : raise InvalidFileException("Неверный формат или размер > 1 ГБ")
+    Service --> Controller : ValidationError
+    Controller --> SPA : HTTP 400 Bad Request (error_detail)
+    SPA --> User : Отображает сообщение об ошибке загрузки
+else Файл прошёл валидацию
+    Domain --> Service : is_valid = True
+    deactivate Domain
+
+    Service -> S3Client : generate_upload_url(site_id, filename)
+    activate S3Client
+    S3Client -> S3 : create_presigned_post(bucket="aerial-imagery", key=s3_key)
+    activate S3
+    S3 --> S3Client : presigned_url, s3_key
+    deactivate S3
+    S3Client --> Service : upload_credentials(presigned_url, s3_key)
+    deactivate S3Client
+
+    Service -> Repo : save_site_and_image_metadata(site_entity, image_entity)
+    activate Repo
+    Repo -> DB : INSERT INTO sites ...; INSERT INTO aerial_images ... (status="PENDING")
+    activate DB
+    DB --> Repo : site_id, image_id
+    deactivate DB
+    Repo --> Service : saved_image(image_id, s3_key)
+    deactivate Repo
+
+    Service -> MQPub : publish_segmentation_task(image_id, s3_key)
+    activate MQPub
+    MQPub -> MQ : basic_publish(exchange="gis", routing_key="segmentation_tasks", payload)
+    activate MQ
+    MQ --> MQPub : ACK
+    deactivate MQ
+    MQPub --> Service : published = True
+    deactivate MQPub
+
+    Service --> Controller : ImageUploadResponse(site_id, image_id, presigned_url, status="PENDING")
+    deactivate Service
+
+    Controller --> SPA : HTTP 201 Created (ImageUploadResponse)
+    deactivate Controller
+
+    SPA -> S3 : PUT <presigned_url> (потоковая загрузка бинарного файла до 1 ГБ)
+    activate S3
+    S3 --> SPA : HTTP 200 OK
+    deactivate S3
+
+    SPA --> User : Карточка создана, снимок загружен и отправлен на сегментацию
+end
+
+deactivate SPA
+@enduml
